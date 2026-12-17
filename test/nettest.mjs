@@ -17,7 +17,7 @@ async function page(url) {
   const ev = async e => { const r = await send('Runtime.evaluate', { expression: wrap(e), returnByValue: true, awaitPromise: true }); return r.exceptionDetails ? { err: r.exceptionDetails.exception?.description?.split('\n')[0] } : { v: r.result.value }; };
   await send('Runtime.enable'); await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await send('Page.enable'); await send('Page.navigate', { url: 'file://' + path.resolve(url) + '?debug' });
-  for (let k = 0; k < 100; k++) { await sleep(200); const r = await ev('typeof players!=="undefined"&&document.readyState==="complete"'); if (r.v) break; }
+  { let ready = false; for (let k = 0; k < 300 && !ready; k++) { await sleep(200); ready = !!(await ev('typeof players!=="undefined"&&document.readyState==="complete"')).v; } if (!ready) console.log('AVVISO: il gioco non si e\' caricato in 60 s (rete lenta verso la CDN di Three.js?)'); }
   await sleep(400); await ev('qAuto=false;setQuality(0);1'); return { ev, send, errors, ws };
 }
 try {

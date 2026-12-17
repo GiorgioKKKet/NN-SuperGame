@@ -22,7 +22,7 @@ try {
   await send('Runtime.enable'); await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: 'file://' + path.resolve(FILE) + '?debug' });
-  for (let k = 0; k < 100; k++) { await sleep(200); const r = await ev('typeof players!=="undefined"&&typeof showMenu==="function"&&document.readyState==="complete"'); if (r.v) break; }
+  { let ready = false; for (let k = 0; k < 300 && !ready; k++) { await sleep(200); ready = !!(await ev('typeof players!=="undefined"&&typeof showMenu==="function"&&document.readyState==="complete"')).v; } if (!ready) console.log('AVVISO: il gioco non si e\' caricato in 60 s (rete lenta verso la CDN di Three.js?)'); }
   await sleep(500); if (errors.length) console.log('LOAD ERRORS:', errors.join('\n'));
   if (!process.env.HQ) await ev('qAuto=false;setQuality(0);1');
   for (const s of JSON.parse(fs.readFileSync(SCEN, 'utf8'))) {
