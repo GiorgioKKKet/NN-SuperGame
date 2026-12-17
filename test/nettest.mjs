@@ -18,7 +18,7 @@ async function page(url) {
   await send('Runtime.enable'); await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await send('Page.enable'); await send('Page.navigate', { url: 'file://' + path.resolve(url) + '?debug' });
   { let ready = false; for (let k = 0; k < 300 && !ready; k++) { await sleep(200); ready = !!(await ev('typeof players!=="undefined"&&document.readyState==="complete"')).v; } if (!ready) console.log('AVVISO: il gioco non si e\' caricato in 60 s (rete lenta verso la CDN di Three.js?)'); }
-  await sleep(400); await ev('qAuto=false;setQuality(0);1'); return { ev, send, errors, ws };
+  await sleep(400); { const q = (process.env.Q ?? (process.env.HQ ? 'auto' : '0')); if (q !== 'auto') await ev(`qAuto=false;setQuality(${+q});1`); } return { ev, send, errors, ws };
 }
 try {
   const H = await page(HOST), C = await page(CLI);

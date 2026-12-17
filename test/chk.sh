@@ -6,5 +6,5 @@ T=$(mktemp --suffix=.mjs)
 python3 -c "
 import sys,re
 s=open(sys.argv[1],encoding='utf-8').read()
-m=re.search(r'<script(?: type=\"module\")?>\n',s); j=s.rindex('</script>')
+m=re.search(r'<script type=\"module\">\n',s) or re.search(r'<script>\n',s); j=s.rindex('</script>')
 open(sys.argv[2],'w').write(s[m.end():j])" "$F" "$T" && node --check "$T" && echo "SYNTAX-OK ($F)"; r=$?; rm -f "$T"; exit $r

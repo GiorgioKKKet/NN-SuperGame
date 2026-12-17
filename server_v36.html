@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>Bilocale Deathmatch</title>
+<title>SERVER · Bilocale Deathmatch</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
 <style>
@@ -168,6 +168,11 @@
 <div id="netPanel"></div>
 <div id="menu"></div>
 <div id="help"><b>BILOCALE</b><span>Sparo: Q / Invio / U / Numpad0 · Pad: stick + A/RT · Esc: pausa · R: menu · G: grafica <span id="qlab">AUTO</span></span></div>
+<script>
+// se Three.js non arriva dalla rete il modulo del gioco non parte: dopo 25 s lo diciamo invece di lasciare la pagina vuota
+setTimeout(()=>{ if(window.__nnLoaded) return; const d=document.createElement('div'); d.style.cssText='position:fixed;inset:0;z-index:99;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;background:#160d40;color:#fff;font:800 20px Nunito,system-ui,sans-serif';
+  d.innerHTML='Il gioco non si è caricato.<br>Serve la connessione a internet per scaricare Three.js: controlla la rete e ricarica la pagina.'; document.body.appendChild(d); },25000);
+</script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
@@ -177,13 +182,15 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
+window.__nnLoaded=true;   // tutti i moduli sono arrivati
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 // banco di prova: con ?debug nell'indirizzo i test possono leggere lo stato del gioco dentro il modulo
 if (/[?&]debug\b/.test(location.search)) window.__ev = src => eval(src);
 
 // ================= RETE (LAN): stato condiviso =================
 // nel file server.html NET_ROLE vale 'host' (apre la stanza e fa girare la partita); nel gioco normale 'client' (puo' collegarsi)
-const NET_ROLE='client';
+const NET_ROLE='host';
 const NET={host:false,client:false,view:false,allow:false,ev:null,rin:Array(8).fill(null),slot:-1,code:'',conns:new Map(),peer:null,conn:null,idc:0,acc:0,iacc:0,tapN:0,lastDom:{},dom:{},resHTML:'',myChar:-1,status:''};
 const NETON=()=>NET.client&&NET.view;          // il client sta mostrando la partita dell'host: niente logica di gioco in locale
 const COOP=()=>MODE==='survival'||MODE==='tower';   // modalita' in cui i giocatori combattono insieme
@@ -245,11 +252,19 @@ const GRADE_SHADER={uniforms:{tDiffuse:{value:null},uGray:{value:0},uSat:{value:
   fragmentShader:`uniform sampler2D tDiffuse;uniform float uGray,uSat,uVig;varying vec2 vUv;
     void main(){vec4 c=texture2D(tDiffuse,vUv);float l=dot(c.rgb,vec3(.2126,.7152,.0722));vec3 m=max(mix(vec3(l),c.rgb,uSat),0.);
       m=mix(m,vec3(l*.9+.01),uGray);vec2 d=vUv-.5;m*=1.-uVig*dot(d,d)*2.;gl_FragColor=vec4(m,c.a);}`};
+// l'occlusione ambientale ridisegna la scena per avere la profondita': li' scritte, barre, anelli e ombre trasparenti
+// farebbero aloni scuri, quindi vengono nascosti solo durante quel calcolo (la lista si rifa' ogni mezzo secondo)
+const AO_HIDE={list:[],t:0};
+class AOHidePass extends Pass{ constructor(hide){ super(); this.hide=hide; this.needsSwap=false; }
+  render(){ if(!POST.ao||!POST.ao.enabled) return;
+    if(this.hide){ const now=performance.now(); if(now-AO_HIDE.t>500){ AO_HIDE.t=now; AO_HIDE.list=[]; scene.traverse(o=>{ if(o.isSprite||o.isPoints||(o.isMesh&&!o.userData.outl&&(Array.isArray(o.material)?o.material[0]:o.material)?.transparent)) AO_HIDE.list.push(o); }); }
+      for(const o of AO_HIDE.list){ o.userData.aoVis=o.visible; o.visible=false; } }
+    else for(const o of AO_HIDE.list) o.visible=o.userData.aoVis; } }
 function postBuild(){ if(POST.comp) return;
   const sz=renderer.getDrawingBufferSize(new THREE.Vector2());
   const c=new EffectComposer(renderer,new THREE.WebGLRenderTarget(sz.x,sz.y,{type:THREE.HalfFloatType,samples:qLevel>=2?4:0}));
   c.addPass(new RenderPass(scene,cam));
-  POST.ao=new GTAOPass(scene,cam,sz.x,sz.y); POST.ao.updateGtaoMaterial({radius:.55,distanceExponent:1.4,thickness:1,scale:1.15,samples:12}); POST.ao.blendIntensity=.8; c.addPass(POST.ao);
+  POST.ao=new GTAOPass(scene,cam,sz.x,sz.y); POST.ao.updateGtaoMaterial({radius:.55,distanceExponent:1.4,thickness:1,scale:1.15,samples:12}); POST.ao.blendIntensity=.8; c.addPass(new AOHidePass(true)); c.addPass(POST.ao); c.addPass(new AOHidePass(false));
   POST.bloom=new UnrealBloomPass(new THREE.Vector2(sz.x,sz.y),.7,.4,2.4); c.addPass(POST.bloom);
   POST.grade=new ShaderPass(GRADE_SHADER); c.addPass(POST.grade);
   c.addPass(new OutputPass()); POST.comp=c; }
@@ -274,8 +289,12 @@ const LOOK_NPC=newLook(0xffffff,.18), LOOK_BOSS=newLook(0xfff4e0,.2);
 function toonOf(m,look){
   if(!m||m.isMeshToonMaterial||!(m.isMeshStandardMaterial||m.isMeshLambertMaterial||m.isMeshPhongMaterial)) return m;
   let t=look.cache.get(m); if(t) return t;
-  t=new THREE.MeshToonMaterial({color:m.color,map:m.map,vertexColors:m.vertexColors,gradientMap:TOON_GRAD,transparent:m.transparent,opacity:m.opacity,side:m.side,alphaTest:m.alphaTest,
-    depthWrite:m.depthWrite,emissive:m.emissive??0x000000,emissiveIntensity:(m.emissiveIntensity??1)*(m.emissive&&(m.emissive.r+m.emissive.g+m.emissive.b)>0?POST.glow:1)});
+  t=new THREE.MeshToonMaterial({map:m.map,vertexColors:m.vertexColors,gradientMap:TOON_GRAD,transparent:m.transparent,side:m.side,alphaTest:m.alphaTest,depthWrite:m.depthWrite});
+  // la copia cartoon legge colore, emissione e opacita' dall'originale: cosi' le animazioni (bobine, scudo) e i cambi di qualita' arrivano anche qui
+  const glowy=!!m.emissive&&(m.emissive.r+m.emissive.g+m.emissive.b)>0;
+  t.color=m.color; if(m.emissive) t.emissive=m.emissive;
+  Object.defineProperty(t,'emissiveIntensity',{get:()=>(m.emissiveIntensity??1)*(glowy?POST.glow:1),set(){},configurable:true});
+  Object.defineProperty(t,'opacity',{get:()=>m.opacity,set(){},configurable:true});
   t.onBeforeCompile=sh=>{ sh.uniforms.uRim=look.rim; sh.uniforms.uFlash=look.flash;
     sh.fragmentShader='uniform vec3 uRim;\nuniform float uFlash;\n'+sh.fragmentShader.replace('#include <opaque_fragment>',
       `{ vec3 vd=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition); float r=1.-clamp(dot(normal,vd),0.,1.);
@@ -6396,7 +6415,7 @@ let QLABEL=null;
 function quaglioCloud(){
   const g=new THREE.Group(), mat=new THREE.MeshStandardMaterial({color:0x8a78a6,roughness:1,emissive:0x2a1840,emissiveIntensity:.35});
   [[0,0,0,1.7],[1.4,.2,.3,1.25],[-1.5,.1,-.2,1.35],[.4,.55,-.9,1.15],[-.5,.45,1,1.1],[2.5,-.1,-.4,.95],[-2.6,-.2,.5,.95]].forEach(([x,y,z,r])=>{const m=new THREE.Mesh(sphG,mat);m.scale.set(r,r*.65,r);m.position.set(x,y,z);g.add(m);});
-  if(!QLABEL) QLABEL=new THREE.SpriteMaterial({map:ctex(256,(c,s)=>{c.clearRect(0,0,s,s);c.font='900 54px monospace';c.textAlign='center';c.textBaseline='middle';c.lineWidth=10;c.strokeStyle='#2a0d3d';c.strokeText('QUAGLIO',s/2,s/2);c.fillStyle='#ff9ae6';c.fillText('QUAGLIO',s/2,s/2);}),transparent:true,depthTest:false,toneMapped:false});
+  if(!QLABEL) QLABEL=new THREE.SpriteMaterial({map:ctex(256,(c,s)=>{c.clearRect(0,0,s,s);c.font="54px 'Lilita One',Nunito,sans-serif";c.textAlign='center';c.textBaseline='middle';c.lineWidth=10;c.strokeStyle='#2a0d3d';c.strokeText('QUAGLIO',s/2,s/2);c.fillStyle='#ff9ae6';c.fillText('QUAGLIO',s/2,s/2);}),transparent:true,depthTest:false,toneMapped:false});
   const lb=new THREE.Sprite(QLABEL); lb.scale.set(3.2,3.2,1); lb.position.y=1.5; lb.renderOrder=25; g.add(lb);
   g.userData.mat=mat; return g;
 }
@@ -6546,7 +6565,7 @@ function popText(x,y,z,v,col,sc=1){
   if(NETON()&&!NET.allow) return; netEv('pt',r2(x),r2(y),r2(z),v,col,sc);
   let s=POPT[popI]; if(!s){ const c=document.createElement('canvas'); c.width=256; c.height=96; const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace;
     s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthTest:false,toneMapped:false})); s.renderOrder=31; s.userData={c,t,life:0,y0:0}; POPT[popI]=s; scene.add(s); }
-  popI=(popI+1)%6; const g=s.userData.c.getContext('2d'); g.clearRect(0,0,256,96); g.font='900 60px ui-monospace,Menlo,monospace'; g.textAlign='center'; g.textBaseline='middle';
+  popI=(popI+1)%6; const g=s.userData.c.getContext('2d'); g.clearRect(0,0,256,96); g.font="62px 'Lilita One',Nunito,sans-serif"; g.textAlign='center'; g.textBaseline='middle';
   g.lineWidth=12; g.strokeStyle='#1c2438'; g.strokeText(v,128,50,248); g.fillStyle=col; g.fillText(v,128,50,248); s.userData.t.needsUpdate=true;
   s.scale.set(2.6*sc,.98*sc,1); s.position.set(x,y,z); s.userData.life=1.3; s.userData.y0=y; s.userData.sc=sc; s.visible=true; }
 function updPopText(dt){ for(const s of POPT){ if(!s||!s.visible) continue; const u=s.userData; u.life-=dt; const k=1-u.life/1.3; s.position.y=u.y0+k*1.4; const b=1+.25*Math.max(0,1-k*5); s.scale.set(2.6*u.sc*b,.98*u.sc*b,1); s.material.opacity=Math.min(1,u.life*2.5); if(u.life<=0) s.visible=false; } }
@@ -7080,7 +7099,7 @@ function tdMats(){ if(TD_MATS) return TD_MATS;
     tur:[cm(0x546e7a,.5,undefined,.6),cm(0x1e88e5,.45,undefined,.6),cm(0xffb300,.4,undefined,.7)],ally:cm(0x1565c0,.7),skin:cm(0xf0c9a0,.7),helm:cm(0x2e7d32,.6)};
   return TD_MATS; }
 function tdLabel(txt,col){ const c=document.createElement('canvas'); c.width=128; c.height=64; const g=c.getContext('2d');
-  g.font='900 30px monospace'; g.textAlign='center'; g.textBaseline='middle'; g.lineWidth=7; g.strokeStyle='#1c2438'; g.strokeText(txt,64,34); g.fillStyle=col||'#ffd54f'; g.fillText(txt,64,34);
+  g.font="30px 'Lilita One',Nunito,sans-serif"; g.textAlign='center'; g.textBaseline='middle'; g.lineWidth=7; g.strokeStyle='#1c2438'; g.strokeText(txt,64,34); g.fillStyle=col||'#ffd54f'; g.fillText(txt,64,34);
   const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthTest:false,toneMapped:false})); sp.scale.set(1.5,.75,1); sp.renderOrder=26; return sp; }
 function tdBar(w){ const g=new THREE.Group(); const bg=new THREE.Mesh(boxGeo,barMat(0x111111)); bg.scale.set(w,.14,.16); bg.renderOrder=20; const f=new THREE.Mesh(boxGeo,barMat(0x66ff66)); f.renderOrder=21; g.add(bg,f); g.userData={f,w}; return g; }
 function tdBarSet(b,k){ const {f,w}=b.userData, v=Math.max(.001,Math.min(1,k)); f.scale.set((w-.06)*v,.12,.17); f.position.x=-(w-.06)*(1-v)/2; f.material.color.setHex(k>.5?0x66ff66:k>.25?0xffca28:0xff5252); }

@@ -18,13 +18,16 @@ try {
   ws.onmessage = m => { const d = JSON.parse(m.data);
     if (d.id && pend.has(d.id)) { const p = pend.get(d.id); pend.delete(d.id); d.error ? p.rej(new Error(d.error.message)) : p.res(d.result); return; }
     if (d.method === 'Runtime.exceptionThrown') errors.push((d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text).split('\n').slice(0, 4).join(' | '));
+    if (d.method === 'Log.entryAdded' && d.params.entry.level === 'error') logs.push('[log] ' + (d.params.entry.text || '').slice(0, 200) + ' ' + (d.params.entry.url || ''));
+    if (d.method === 'Network.loadingFailed') logs.push('[rete] ' + d.params.errorText + ' ' + (d.params.blockedReason || ''));
     if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') logs.push(d.params.args.map(a => a.value ?? a.description).join(' ').slice(0, 300)); };
-  await send('Runtime.enable'); await send('Page.enable');
+  await send('Runtime.enable'); await send('Log.enable'); await send('Network.enable'); await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: 'file://' + path.resolve(FILE) + '?debug' });
-  { let ready = false; for (let k = 0; k < 300 && !ready; k++) { await sleep(200); ready = !!(await ev('typeof players!=="undefined"&&typeof showMenu==="function"&&document.readyState==="complete"')).v; } if (!ready) console.log('AVVISO: il gioco non si e\' caricato in 60 s (rete lenta verso la CDN di Three.js?)'); }
+  { let ready = false; for (let k = 0; k < 300 && !ready; k++) { await sleep(200); ready = !!(await ev('typeof players!=="undefined"&&typeof showMenu==="function"&&document.readyState==="complete"')).v; } if (!ready) { const diag = await send('Runtime.evaluate', { expression: `JSON.stringify({ready: document.readyState, ev: typeof window.__ev, res: performance.getEntriesByType('resource').filter(r => /jsdelivr|fonts/.test(r.name)).map(r => [r.name.replace(/.*\\/npm\\//, ''), Math.round(r.duration), r.responseStatus]), pending: [...document.scripts].map(x => x.type).join(',')})`, returnByValue: true });
+    console.log('AVVISO: il gioco non si e\' caricato in 60 s.', diag.result?.value, 'errori pagina:', JSON.stringify(errors.slice(0, 5)), 'console:', JSON.stringify(logs.slice(0, 5))); } }
   await sleep(500); if (errors.length) console.log('LOAD ERRORS:', errors.join('\n'));
-  if (!process.env.HQ) await ev('qAuto=false;setQuality(0);1');
+  { const q = (process.env.Q ?? (process.env.HQ ? 'auto' : '0')); if (q !== 'auto') await ev(`qAuto=false;setQuality(${+q});1`); }   // Q=0/1/2 fissa la qualita' grafica, Q=auto la lascia decidere al gioco
   for (const s of JSON.parse(fs.readFileSync(SCEN, 'utf8'))) {
     const e0 = errors.length;
     if (s.pre && !s.mode) { const r = await ev(s.pre); if (r.err) errors.push('[pre] ' + r.err); }

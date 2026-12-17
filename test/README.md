@@ -12,6 +12,8 @@ Dalla v34 il gioco è un modulo ES: le sue variabili non sono globali. I test ap
 - `node test/harness.mjs <gioco.html> <scenari.json>` apre il gioco, esegue gli scenari uno dopo l'altro e per ognuno stampa `ok`, `SLOW` (il tempo di gioco non è andato avanti) o `FAIL` (errori JavaScript), con lo stato della partita. Gli screenshot finiscono in `test/out/`, che git ignora.
 - `node test/nettest.mjs <server.html> <gioco.html> <scenari.json>` apre host e client in due schede e li collega con una connessione finta. Serve a controllare che quello che succede sull'host arrivi al telefono senza errori.
 
+La qualità grafica si fissa con la variabile `Q`: `Q=0` (predefinita, BASSA), `Q=1` (MEDIA), `Q=2` (ALTA), `Q=auto` per lasciarla al gioco. Il browser di prova disegna in software, quindi con `Q=auto` la qualità scende quasi subito a BASSA: per provare post-processing e contorni usa `Q=1` o `Q=2`.
+
 Su un computer lento (o in risparmio energetico) il gioco gira piano: dai agli scenari almeno 2 secondi (`secs`). Il primo scenario di `nettest` riceve pochi messaggi perché il browser si sta ancora scaldando.
 
 ## Formato degli scenari
