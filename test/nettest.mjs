@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'; import os from 'node:os'; import fs 
 const [,, HOST, CLI, SCEN] = process.argv; const OUT = path.join(path.dirname(new URL(import.meta.url).pathname), 'out');
 const PORT = 9300 + Math.floor(Math.random() * 500), udir = fs.mkdtempSync(path.join(os.tmpdir(), 'chr-'));
 const chrome = spawn(process.env.CHROME || 'google-chrome', ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${udir}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1280,800', '--no-first-run', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank'], { stdio: 'ignore' });
+const wrap = e => `(window.__ev ? window.__ev(${JSON.stringify(e)}) : (0, eval)(${JSON.stringify(e)}))`;   // dal v34 il gioco e' un modulo ES: lo stato si legge con window.__ev
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function page(url) {
   let l; for (let k = 0; k < 50; k++) { try { l = await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json(); break; } catch (e) { await sleep(200); } }
@@ -13,9 +14,9 @@ async function page(url) {
   ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && pend.has(d.id)) { const p = pend.get(d.id); pend.delete(d.id); p(d.result); return; }
     if (d.method === 'Runtime.exceptionThrown') errors.push((d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text).split('\n').slice(0, 3).join(' | ')); };
   const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
-  const ev = async e => { const r = await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true }); return r.exceptionDetails ? { err: r.exceptionDetails.exception?.description?.split('\n')[0] } : { v: r.result.value }; };
+  const ev = async e => { const r = await send('Runtime.evaluate', { expression: wrap(e), returnByValue: true, awaitPromise: true }); return r.exceptionDetails ? { err: r.exceptionDetails.exception?.description?.split('\n')[0] } : { v: r.result.value }; };
   await send('Runtime.enable'); await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-  await send('Page.enable'); await send('Page.navigate', { url: 'file://' + path.resolve(url) });
+  await send('Page.enable'); await send('Page.navigate', { url: 'file://' + path.resolve(url) + '?debug' });
   for (let k = 0; k < 100; k++) { await sleep(200); const r = await ev('typeof players!=="undefined"&&document.readyState==="complete"'); if (r.v) break; }
   await sleep(400); await ev('qAuto=false;setQuality(0);1'); return { ev, send, errors, ws };
 }

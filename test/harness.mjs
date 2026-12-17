@@ -7,11 +7,12 @@ const PORT = 9300 + Math.floor(Math.random() * 500);
 const udir = fs.mkdtempSync(path.join(os.tmpdir(), 'chr-'));
 const chrome = spawn(process.env.CHROME || 'google-chrome', ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${udir}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
   '--window-size=1280,800', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
+const wrap = e => `(window.__ev ? window.__ev(${JSON.stringify(e)}) : (0, eval)(${JSON.stringify(e)}))`;   // dal v34 il gioco e' un modulo ES: lo stato si legge con window.__ev
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws, id = 0; const pend = new Map(); const errors = []; const logs = [];
 async function connect() { for (let k = 0; k < 50; k++) { try { const l = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); const pg = l.find(t => t.type === 'page'); if (pg) return pg.webSocketDebuggerUrl; } catch (e) {} await sleep(200); } throw new Error('chrome non risponde'); }
 function send(method, params = {}) { return new Promise((res, rej) => { const i = ++id; pend.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); }); }
-async function ev(expr, awaitP = true) { const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: awaitP }); if (r.exceptionDetails) return { err: r.exceptionDetails.exception?.description || r.exceptionDetails.text }; return { v: r.result.value }; }
+async function ev(expr, awaitP = true) { const r = await send('Runtime.evaluate', { expression: wrap(expr), returnByValue: true, awaitPromise: awaitP }); if (r.exceptionDetails) return { err: r.exceptionDetails.exception?.description || r.exceptionDetails.text }; return { v: r.result.value }; }
 try {
   ws = new WebSocket(await connect()); await new Promise(r => ws.onopen = r);
   ws.onmessage = m => { const d = JSON.parse(m.data);
@@ -20,7 +21,7 @@ try {
     if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') logs.push(d.params.args.map(a => a.value ?? a.description).join(' ').slice(0, 300)); };
   await send('Runtime.enable'); await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-  await send('Page.navigate', { url: 'file://' + path.resolve(FILE) });
+  await send('Page.navigate', { url: 'file://' + path.resolve(FILE) + '?debug' });
   for (let k = 0; k < 100; k++) { await sleep(200); const r = await ev('typeof players!=="undefined"&&typeof showMenu==="function"&&document.readyState==="complete"'); if (r.v) break; }
   await sleep(500); if (errors.length) console.log('LOAD ERRORS:', errors.join('\n'));
   if (!process.env.HQ) await ev('qAuto=false;setQuality(0);1');

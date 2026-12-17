@@ -4,6 +4,8 @@ Prove automatiche in Chrome senza finestra (headless). Servono Node 22 o più re
 
 Tutti i comandi vanno lanciati dalla cartella principale del progetto.
 
+Dalla v34 il gioco è un modulo ES: le sue variabili non sono globali. I test aprono il gioco con `?debug` nell'indirizzo, che attiva `window.__ev`, e passano ogni espressione da lì.
+
 ## Strumenti
 
 - `test/chk.sh [file.html]` controlla la sintassi del JavaScript del gioco. Senza argomenti prende l'ultima `gioco_vNN.html`.
